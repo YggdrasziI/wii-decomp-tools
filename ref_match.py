@@ -47,34 +47,44 @@ BRANCH_RE = re.compile(r"^(b|bl)\s+(?!\.L_)(\S+)$")
 MAX_GAP = 0x1000
 
 
-def functions(asm_dir):
-    """{address: (name, size, fingerprint)} for every function of a dtk asm tree.
+def read_functions(asm_dir, units=None):
+    """{address: (name, [instruction text])} for every function of a dtk asm tree.
 
     Keyed by address: dtk leaves the .s files of earlier splits in place, so the
-    same function may appear in several files.
+    same function may appear in several files, under older names. With `units` (paths
+    under asm_dir, without the extension), only the files of these units are read.
     """
     out = {}
     paths = glob.glob(os.path.join(asm_dir, "**", "*.s"), recursive=True)
+    if units is not None:
+        paths = [p for p in paths
+                 if os.path.relpath(p, asm_dir)[:-2].replace(os.sep, "/") in units]
     if not paths:
         sys.exit(f"no assembly in {asm_dir}: run ninja in that project first")
     for path in paths:
         text = open(path, encoding="utf-8").read()
         for m in FN_RE.finditer(text):
-            name, body = m.group(1), m.group(2)
-            insns = [INSN_RE.match(line) for line in body.split("\n")]
+            insns = [INSN_RE.match(line) for line in m.group(2).split("\n")]
             insns = [i for i in insns if i]
-            if not insns:
-                continue
-            start = int(insns[0].group(1), 16)
-            norm = []
-            for i in insns:
-                op = i.group(2).strip()
-                op = BRANCH_RE.sub(r"\1 SYM", op)
-                op = SYM_RE.sub("SYM", op)
-                op = LABEL_RE.sub(lambda l: f"L{int(l.group(1), 16) - start:+x}", op)
-                norm.append(op)
-            digest = hashlib.sha1("\n".join(norm).encode()).hexdigest()
-            out[start] = (name, 4 * len(insns), digest)
+            if insns:
+                out[int(insns[0].group(1), 16)] = (m.group(1), [i.group(2).strip() for i in insns])
+    return out
+
+
+def normalize(op, start):
+    """Instruction text with its symbol masked and its local label made relative to
+    the function start."""
+    op = BRANCH_RE.sub(r"\1 SYM", op)
+    op = SYM_RE.sub("SYM", op)
+    return LABEL_RE.sub(lambda l: f"L{int(l.group(1), 16) - start:+x}", op)
+
+
+def functions(asm_dir):
+    """{address: (name, size, fingerprint)} for every function of a dtk asm tree."""
+    out = {}
+    for start, (name, ops) in read_functions(asm_dir).items():
+        norm = "\n".join(normalize(op, start) for op in ops)
+        out[start] = (name, 4 * len(ops), hashlib.sha1(norm.encode()).hexdigest())
     return out
 
 

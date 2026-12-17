@@ -45,18 +45,14 @@ def read_dol(path):
     return read_word
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("-n", type=int, default=40, help="number of candidates to show")
-    parser.add_argument("--version", default=DEFAULT_VERSION, type=str.upper,
-                        choices=wii_config.VERSIONS, help="game version (default: %(default)s)")
-    args = parser.parse_args()
-    text_start, game_end = wii_config.game_text(args.version)
-
-    config = os.path.join(ROOT, "config", args.version)
+def unsplit_units(version):
+    """([(start, end)] of the unsplit game units in address order,
+    {address: (name, size)} of the functions of symbols.txt)."""
+    text_start, game_end = wii_config.game_text(version)
+    config = os.path.join(ROOT, "config", version)
     symbols = open(os.path.join(config, "symbols.txt"), encoding="utf-8").read()
     splits = open(os.path.join(config, "splits.txt"), encoding="utf-8").read()
-    read_word = read_dol(os.path.join(ROOT, "orig", args.version, "sys", "main.dol"))
+    read_word = read_dol(os.path.join(ROOT, "orig", version, "sys", "main.dol"))
 
     funcs = {}
     for m in re.finditer(r"^(\S+) = \.text:(0x[0-9A-F]+); // type:function size:(0x[0-9A-F]+)",
@@ -78,20 +74,34 @@ def main():
                     re.findall(r"^game/unit_[0-9A-F]+\.cpp:\n\t\.text\s+start:(0x[0-9A-F]+) end:(0x[0-9A-F]+)",
                                splits, re.M)]
 
-    opcodes = {}
-    for path in glob.glob(os.path.join(ROOT, "build", args.version, "asm", "**", "*.s"), recursive=True):
-        for m in re.finditer(r"^/\* ([0-9A-F]{8}) [0-9A-F]+  [0-9A-F ]+ \*/\t(\S+)",
-                             open(path, encoding="utf-8").read(), re.M):
-            opcodes[int(m.group(1), 16)] = m.group(2)
-
     ends = sorted(v + funcs.get(v, ("", 0))[1] for v in entries if v < game_end)
-    rows = []
+    units = []
     start = text_start
     for end in ends:
         unit = (start, end)
         start = end
         if unit[0] in split_starts or any(a < unit[1] and unit[0] < b for a, b in split_ranges):
             continue
+        units.append(unit)
+    return units, funcs
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("-n", type=int, default=40, help="number of candidates to show")
+    parser.add_argument("--version", default=DEFAULT_VERSION, type=str.upper,
+                        choices=wii_config.VERSIONS, help="game version (default: %(default)s)")
+    args = parser.parse_args()
+    units, funcs = unsplit_units(args.version)
+
+    opcodes = {}
+    for path in glob.glob(os.path.join(ROOT, "build", args.version, "asm", "**", "*.s"), recursive=True):
+        for m in re.finditer(r"^/\* ([0-9A-F]{8}) [0-9A-F]+  [0-9A-F ]+ \*/\t(\S+)",
+                             open(path, encoding="utf-8").read(), re.M):
+            opcodes[int(m.group(1), 16)] = m.group(2)
+
+    rows = []
+    for unit in units:
         ops = [opcodes.get(a, "") for a in range(unit[0], unit[1], 4)]
         count = max(len(ops), 1)
         floats = sum(1 for op in ops if op.startswith(FLOAT_PREFIXES))
