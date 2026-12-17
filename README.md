@@ -55,7 +55,7 @@ Tools
 | `project.py`, `ninja_syntax.py` | dtk-template's `build.ninja` / `objdiff.json` generator, used by the project's `configure.py` |
 | `download_tool.py`, `transform_dep.py`, `decompctx.py`, `changes_fmt.py` | dtk-template's build helpers (tool downloads, dependency files, decomp.me context, report changes) |
 | `wii_config.py` | Settings of these tools, from `decomp.toml` |
-| `unit_candidates.py` | Game units not split yet, smallest first: ends from the static initializers in `.ctors`, with float and call counts |
+| `unit_candidates.py` | Game units not split yet, smallest first: from the static initializers in `.ctors` and the inline functions their units reach after them, with float and call counts and the functions after a `__sinit` whose unit is to be checked (games built with `-sym on`) |
 | `compiler_sweep.py` | Compile a test source with every mwcc version and compare functions to the DOL |
 | `clone_units.py` | Functions still in assembly that repeat a function at 100 % apart from their symbols, families of identical functions to write first, and draft sources for game units that repeat a whole finished unit |
 | `ref_match.py` | Find this game's functions in another dtk project built from the same libraries (fingerprints of the dtk assembly) |
